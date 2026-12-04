@@ -6,7 +6,8 @@ makes report-ready figures of how the grip force is distributed over the
 10 sensors.
 
 Point it at a folder with one subfolder per test, each holding the files a
-dashboard gripper test saves (the *_trials.csv file is the one used):
+dashboard gripper test saves. Files are recognized by their columns, so
+renamed files work too (the trials file is the one used):
 
     python compare_tests.py "Test 2 - Recalibrated Sensors"
     python compare_tests.py "Test 2 - Recalibrated Sensors" --calibration calibration.json
@@ -33,7 +34,6 @@ Requires: pandas, matplotlib
 """
 
 import argparse
-import glob
 import json
 import math
 import os
@@ -93,20 +93,19 @@ def load_sensors(path):
 
 
 def check_calibration(tests, reference_path):
-    """Warns about tests whose saved newtons came from a different calibration than reference_path."""
+    """Says which tests' saved newtons came from a different calibration than reference_path."""
     if not os.path.exists(reference_path):
         return
     reference = load_sensors(reference_path)
-    for name, trials_path in tests:
-        records = glob.glob(trials_path.replace("_trials.csv", "_calibration.json"))
-        if not records:
+    for name, _trials_path, record_path in tests:
+        if record_path is None:
             continue
-        used = json.load(open(records[0]))["sensors"]
-        stale = [f"S{ch}" for ch in sorted(reference, key=int)
-                 if ch not in used or abs(used[ch]["slope_v_per_g"] - reference[ch]["slope_v_per_g"]) > 1e-12
-                 or abs(used[ch]["intercept_v"] - reference[ch]["intercept_v"]) > 1e-12]
-        if stale:
-            print(f"Note: {name} was recorded with a different calibration for {', '.join(stale)} "
+        used = load_sensors(record_path)
+        differ = [f"S{ch}" for ch in sorted(reference, key=int)
+                  if ch not in used or abs(used[ch]["slope_v_per_g"] - reference[ch]["slope_v_per_g"]) > 1e-12
+                  or abs(used[ch]["intercept_v"] - reference[ch]["intercept_v"]) > 1e-12]
+        if differ:
+            print(f"Note: {name} was recorded with a different calibration for {', '.join(differ)} "
                   f"than {os.path.basename(reference_path)}.")
 
 
@@ -115,16 +114,47 @@ def test_name(folder_name):
     return f"Fin {match.group(1)}" if match else folder_name
 
 
+def file_kind(path):
+    """What a test file is, judged by its contents, so renamed files still work."""
+    try:
+        if path.lower().endswith(".csv"):
+            with open(path, newline="") as f:
+                columns = set(f.readline().strip().split(","))
+            if {"trial", "phase", "in_stats"} <= columns:
+                return "trials"
+            if {"time_ms", "marker"} <= columns:
+                return "recording"
+            if {"phase", "sensor", "trial"} <= columns:
+                return "summary"
+        elif path.lower().endswith(".json"):
+            with open(path) as f:
+                data = json.load(f)
+            if "formula" in data and isinstance(data.get("sensors"), dict):
+                return "calibration"
+    except (OSError, ValueError, UnicodeDecodeError):
+        pass
+    return None
+
+
 def find_tests(root):
+    """Each subfolder is one test: (name, trials file, calibration record or None)."""
     tests = []
-    for entry in sorted(os.scandir(root), key=lambda e: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", e.name)]):
+    natural = lambda e: [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", e.name)]
+    for entry in sorted(os.scandir(root), key=natural):
         if not entry.is_dir() or entry.name == "figures":
             continue
-        trials = [f for f in os.listdir(entry.path) if f.endswith("_trials.csv")]
-        if len(trials) == 1:
-            tests.append((test_name(entry.name), os.path.join(entry.path, trials[0])))
-        elif trials:
-            print(f"Skipping {entry.name}: more than one *_trials.csv in it")
+        kinds = {}
+        for name in os.listdir(entry.path):
+            kind = file_kind(os.path.join(entry.path, name))
+            if kind:
+                kinds.setdefault(kind, []).append(os.path.join(entry.path, name))
+        trials = kinds.get("trials", [])
+        if len(trials) != 1:
+            if trials or kinds:
+                print(f"Skipping {entry.name}: expected one trials file, found {len(trials)}")
+            continue
+        records = kinds.get("calibration", [])
+        tests.append((test_name(entry.name), trials[0], records[0] if len(records) == 1 else None))
     return tests
 
 
@@ -166,7 +196,7 @@ def side_of(channel):
 
 def summarize(tests, sensors=None):
     per_sensor, per_test = [], []
-    for name, path in tests:
+    for name, path, _record in tests:
         net = net_forces(path, sensors)
         for ch, group in net.groupby("channel"):
             side, arc = side_of(ch)
@@ -328,8 +358,9 @@ def main():
     args = parse_args()
     tests = find_tests(args.folder)
     if not tests:
-        raise SystemExit("No test subfolders with a *_trials.csv file found.")
-    print("Tests:", ", ".join(name for name, _ in tests))
+        raise SystemExit("No test subfolders with a trials file found. Each test needs its own subfolder "
+                         "holding the trials CSV from a dashboard gripper test.")
+    print("Tests:", ", ".join(name for name, _, _ in tests))
 
     check_calibration(tests, args.calibration or os.path.join(HERE, "calibration.json"))
     sensors = load_sensors(args.calibration) if args.calibration else None

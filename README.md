@@ -142,6 +142,13 @@ This writes figures (PNG and PDF) and summary CSVs into a `figures` folder insid
 - **Force profiles:** force along each side's arc, one panel per test.
 - **Force maps:** heat grids of every test side by side.
 
+For a single publication-style figure (183 mm wide, panels A–C, colorblind-safe), make the panels and then compose them. Composing needs Node.js; run `npm install` in `paper_figures` once first:
+
+```bash
+python paper_figures/make_elements.py "Test 2 - Recalibrated Sensors" --calibration calibration.json
+npx --prefix paper_figures tsx paper_figures/render.tsx "Test 2 - Recalibrated Sensors/figures/elements" "Test 2 - Recalibrated Sensors/figures/Figure - Test 2.pdf"
+```
+
 Each sensor's force is its closed-phase reading minus the open-phase reading that follows, which removes its offset at rest. Saturated readings are marked as lower bounds. `--calibration` recalculates newtons from the recorded volts. Without it, the saved newtons are used, and the script warns when a test was recorded with a different calibration.
 
 ## Notes

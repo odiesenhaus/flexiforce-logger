@@ -1,0 +1,13 @@
+{
+  "name": "flexiforce-paper-figures",
+  "private": true,
+  "description": "Composes the panels from make_elements.py into a journal-sized PDF figure",
+  "scripts": {
+    "render": "tsx render.tsx"
+  },
+  "dependencies": {
+    "@react-pdf/renderer": "^4.3.0",
+    "react": "^18.3.1",
+    "tsx": "^4.19.0"
+  }
+}
